@@ -104,6 +104,30 @@ def test_unreachable_ssh_escalates_to_tier2_host_hook(monkeypatch, capsys) -> No
     assert "example.invalid" not in out
 
 
+def test_degraded_functional_payload_triggers_recovery() -> None:
+    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    srv_bad, url_bad = _start_mock_server(200, {"ok": False, "lastTickAt": now_iso})
+    srv_ok, url_ok = _start_mock_server(200, {"ok": True, "lastTickAt": now_iso})
+    try:
+        calls = {"n": 0, "ssh": 0}
+
+        def fake_probe(t, timeout_sec=15.0):
+            calls["n"] += 1
+            use_url = url_bad if calls["n"] <= 2 else url_ok
+            return probe.check_endpoint_once({**t, "url": use_url}, timeout_sec=timeout_sec)
+
+        res = probe.evaluate_target(
+            {"id": "node-c", "url": url_bad, "ok_field": "ok", "ts_field": "lastTickAt", "max_age_sec": 900, "retries": 2, "retry_delay_sec": 0, "post_restart_wait_sec": 0},
+            sleep_fn=lambda _: None,
+            probe_fn=fake_probe,
+            ssh_fn=lambda *a, **k: (calls.__setitem__("ssh", calls["ssh"] + 1) or (True, "sent")),
+        )
+        assert calls["ssh"] == 1 and res["state"] == "RECOVERED_TIER1" and res["recovered"] is True
+    finally:
+        srv_bad.shutdown()
+        srv_ok.shutdown()
+
+
 def test_repo_contains_no_hardcoded_endpoints_or_keys() -> None:
     ip_pat = re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b")
     key_pat = re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")
