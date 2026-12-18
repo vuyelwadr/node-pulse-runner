@@ -128,6 +128,18 @@ def test_degraded_functional_payload_triggers_recovery() -> None:
         srv_ok.shutdown()
 
 
+def test_http_200_stale_never_triggers_tier2_host_reboot() -> None:
+    called = {"host": 0}
+    res = probe.evaluate_target(
+        {"id": "node-b", "url": "https://example.invalid/health", "retries": 1, "retry_delay_sec": 0, "host_id": "secret-id"},
+        sleep_fn=lambda _: None,
+        probe_fn=lambda *a, **k: {"ok": False, "http": 200, "age_s": 4000.0, "reason": "stale_ts"},
+        ssh_fn=lambda *a, **k: (False, "unreachable"),
+        host_fn=lambda *a, **k: (called.__setitem__("host", called["host"] + 1) or (True, "executed")),
+    )
+    assert res["state"] == "DOWN" and called["host"] == 0
+
+
 def test_repo_contains_no_hardcoded_endpoints_or_keys() -> None:
     ip_pat = re.compile(r"\b(?!127\.0\.0\.1\b)(?:\d{1,3}\.){3}\d{1,3}\b")
     key_pat = re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")

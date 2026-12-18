@@ -139,12 +139,12 @@ def run_tier1_ssh_restart(target: Dict[str, Any], dry_run: bool = False) -> Tupl
                 "-o", "StrictHostKeyChecking=no",
                 "-o", "UserKnownHostsFile=/dev/null",
                 "-o", "BatchMode=yes",
-                "-o", "ConnectTimeout=15",
+                "-o", "ConnectTimeout=30",
                 f"{user}@{host}", cmd,
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            timeout=45,
+            timeout=75,
             check=False,
         )
         if proc.returncode == 0:
@@ -252,7 +252,7 @@ def evaluate_target(
         print(f"[{node_id}] post_tier1_recheck ok={recheck['ok']} http={recheck['http']} reason={recheck['reason']}")
         if recheck["ok"]:
             return {"id": node_id, "state": "RECOVERED_TIER1", "http": recheck["http"], "recovered": True}
-    elif t1_state == "unreachable":
+    elif t1_state == "unreachable" and int(res.get("http", 0)) == 0:
         t2_ok, _ = host_fn(target, dry_run=dry_run)
         if t2_ok:
             send_alert(node_id, "TIER2_TRIGGERED", res["http"], dry_run=dry_run)
